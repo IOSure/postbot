@@ -14,107 +14,88 @@
  * limitations under the License.
  */
 import { platformMetas } from "~media/platform";
-import { getDocument } from "~utils/html";
 
 const Api = {
     HomePage: platformMetas.weixin.homepage,
     MediaInfo: platformMetas.weixin.mediaInfoUrl,
 };
 
-const getMatchData = (match) => {
+const getMatchData = (match: RegExpMatchArray | null) => {
     return match ? match[1] : '';
-}
+};
 
-const parserUsrInfo = (script) => {
-    const match = script.match(/window\.wx\.commonData\s*=\s*\{([\s\S]*?)\};/);
-
-    console.log('match', match);
-    if (!match) {
-        throw new Error('获取登录信息失败');
+const extractCommonDataBlock = (html: string): string | null => {
+    if (!html || typeof html !== 'string') {
+        return null;
     }
 
-    const tokenMatch = match[1].match(/t:\s*["'](\d+)["']/);
-    const aliasMatch = match[1].match(/alias:\s*["']([^"']+)["']/);
-    const usernameMatch = match[1].match(/user_name:\s*["']([^"']+)["']/);
-    const nickenameMatch = match[1].match(/nick_name:\s*["']([^"']+)["']/);
-    const ticketMatch = match[1].match(/ticket:\s*["']([^"']+)["']/);
-    const avatarMatch = match[1].match(/head_img:\s*["']([^"']+)["']/);
-
-    if (!tokenMatch) {
-        throw new Error('暂无登录信息');
+    const startIndex = html.indexOf('window.wx.commonData');
+    if (startIndex === -1) {
+        return null;
     }
+
+    const scriptEndIndex = html.indexOf('</script>', startIndex);
+    const snippet =
+        scriptEndIndex !== -1
+            ? html.slice(startIndex, scriptEndIndex)
+            : html.slice(startIndex);
+
+    const match = snippet.match(/window\.wx\.commonData\s*=\s*\{([\s\S]*?)\};/);
+    return match ? match[1] : snippet;
+};
+
+const parseUserInfo = (html: string) => {
+    const block = extractCommonDataBlock(html);
+    if (!block) {
+        return null;
+    }
+
+    const tokenMatch = block.match(/t:\s*["'](\d+)["']/);
+    if (!tokenMatch || !tokenMatch[1]) {
+        return null;
+    }
+
+    const aliasMatch = block.match(/alias:\s*["']([^"']*)["']/);
+    const usernameMatch = block.match(/user_name:\s*["']([^"']*)["']/);
+    const nicknameMatch = block.match(/nick_name:\s*["']([^"']*)["']/);
+    const ticketMatch = block.match(/ticket:\s*["']([^"']*)["']/);
+    const avatarMatch = block.match(/head_img:\s*["']([^"']*)["']/);
 
     const userInfo = {
         userId: getMatchData(aliasMatch),
         username: getMatchData(usernameMatch),
-        name: getMatchData(nickenameMatch),
+        name: getMatchData(nicknameMatch),
         token: getMatchData(tokenMatch),
         ticket: getMatchData(ticketMatch),
         avatarUrl: getMatchData(avatarMatch),
     };
     console.log('userInfo', userInfo);
     return userInfo;
-}
+};
 
-export const getWeixinMetaInfo = (html) => {
-    const doc = getDocument(html);
-    const scripts = doc.querySelectorAll('script');
-    const script = scripts[0].text;
-    const code = script.substring(script.indexOf('window.wx.commonData'));
-    console.debug('code', code);
-
-    const userInfo = parserUsrInfo(code);
-    return userInfo;
-}
-
-const getMetaInfo = (body) => {
-    return new Promise((resolve, reject) => {
-        chrome.tabs.query({active: true, currentWindow: true}, function(tabs) {
-            if (tabs.length > 0) {
-            const activeTab = tabs[0]; // 获取首个（唯一）激活标签页的ID
-            console.log("Active Tab:", activeTab);
-        // });
-        
-        // chrome.windows.getCurrent({ populate: true }, function (window) {
-        //     if (window.tabs.length > 0) {
-        //         const activeTab = window.tabs.find(tab => tab.active);
-        //         console.log('activeTab', activeTab);
-                if (activeTab) {
-                    chrome.tabs.sendMessage(activeTab.id, {
-                        type: 'request',
-                        action: 'getWeixinMetaInfo',
-                        data: {
-                            html: body
-                        }
-                    }, (data) => {
-                        console.log('data', data);
-                        resolve(data);
-                    })
-                } else {
-                    reject('获取失败')
-                }
-            } else {
-                reject('获取失败');
-            }
-        });
-    });
-}
+export const getWeixinMetaInfo = (html: string) => {
+    return parseUserInfo(html);
+};
 
 const getMediaInfo = async () => {
-    const response = await fetch(Api.MediaInfo, {
-        method: 'GET',
-    });
-    if (response.ok) {
+    try {
+        const response = await fetch(Api.MediaInfo, {
+            method: 'GET',
+            credentials: 'include',
+        });
+        if (!response.ok) {
+            return null;
+        }
         const body = await response.text();
-        console.log('body', body);
-
-        const userInfo = await getMetaInfo(body);
+        const userInfo = parseUserInfo(body);
         console.log('userInfo', userInfo);
         return userInfo;
+    } catch (error) {
+        console.warn('[WeixinMeta] 获取微信公众号登录态失败:', error);
+        return null;
     }
-    return null;
-}
+};
 
 export const weixinMetaInfo = {
     getMediaInfo,
-}
+};

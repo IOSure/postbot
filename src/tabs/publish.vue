@@ -681,6 +681,14 @@ const handlePublish = async () => {
 
   publishing.value = true;
   try {
+    const toOptionalArray = <T>(items: T[]): T[] | undefined =>
+      Array.isArray(items) && items.length > 0 ? items : undefined;
+
+    const coverList = toOptionalArray(form.cover);
+    const imagesList = toOptionalArray(form.images);
+    const contentImagesList = toOptionalArray(form.contentImages);
+    const isTextMedia = mediaType.value === 'article' || mediaType.value === 'moment';
+
     const plainDescription = form.description.trim() || stripHtml(form.content);
     const payload = {
       mediaType: mediaType.value,
@@ -688,13 +696,13 @@ const handlePublish = async () => {
       title: form.title.trim(),
       content: form.content || form.description,
       description: plainDescription,
-      cover: form.cover,
-      horizontalCover: form.cover,
-      verticalCover: form.cover,
-      images: form.images,
-      contentImages: form.contentImages,
-      videoData: form.videoData,
-      audioData: form.audioData,
+      cover: coverList,
+      horizontalCover: coverList,
+      verticalCover: coverList,
+      images: isTextMedia ? imagesList : undefined,
+      contentImages: isTextMedia ? contentImagesList : undefined,
+      videoData: mediaType.value === 'video' && form.videoData ? form.videoData : undefined,
+      audioData: mediaType.value === 'audio' && form.audioData ? form.audioData : undefined,
       isAutoPublish: form.isAutoPublish,
     };
 
@@ -714,6 +722,12 @@ const handlePublish = async () => {
     publishing.value = false;
   }
 };
+
+watch(editorMode, (mode) => {
+  if (mode === 'visual') {
+    syncHtmlToVisual();
+  }
+});
 
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
 watch(
