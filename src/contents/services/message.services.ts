@@ -17,8 +17,6 @@ import { getReaderData } from "~media/parser";
 
 import { state } from "../components/postbot.data";
 
-import { getPostBotBaseUrl } from '~config/config';
-
 import { handleMetaMessage } from "./meta.services";
 import { handleMediaMessage, handleMediaSyncMessage } from "./media.services";
 
@@ -30,8 +28,8 @@ export const handleMessage = (request, sender, sendResponse) => {
     let userInfo = {};
     switch (request.action) {
         case 'doLogin':
-            window.open(`${getPostBotBaseUrl()}/exmay/postbot/media/publish`, '_blank');
-            sendResponse({});
+            chrome.runtime.sendMessage({ type: 'request', action: 'openLocalPublish' });
+            sendResponse({ localMode: true });
             break;
         case 'getContent':
             message = { content: content || '' };

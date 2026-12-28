@@ -17,14 +17,6 @@ import { getTrustedDomains, setTrustedDomains } from "~stores"
 
 import { appId } from "~config/config";
 
-import { isLoginApi } from "./media/user.api";
-
-import { listingApi } from "./media/platform.api";
-
-import { updateApi } from "./media/client.api";
-
-import { state } from "~contents/components/postbot.data";
-
 export const getHeaders = () => {
   return {
     'Content-Type': 'application/json',
@@ -32,9 +24,7 @@ export const getHeaders = () => {
   };
 };
 
-const intervalTime: number = 1000 * 30;
-
- const initDefaultTrustedDomains = async() => {
+const initDefaultTrustedDomains = async() => {
     const trustedDomains = await getTrustedDomains();
     if (!trustedDomains) {
       await setTrustedDomains([
@@ -48,15 +38,9 @@ const intervalTime: number = 1000 * 30;
 
 export const initPostBot = async() => {
 
-    initDefaultTrustedDomains();
-
-    await isLoginApi({});
-
-    const mediaPlatformList = await listingApi({});
-
-    startPostBot(intervalTime);
+    await initDefaultTrustedDomains();
 }
 
-export const startPostBot = async(intervalTime: number) => {    
-    updateApi({});
+export const startPostBot = async(_intervalTime: number) => {
+    // 本地免登录模式：不再向远端 exmay 服务上报客户端状态
 }

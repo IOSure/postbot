@@ -13,19 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { getPostBotBaseApi } from "~config/config";
-import { getHeaders } from "../index";
+import { getLocalTasks } from "~stores/localTasks";
 
-export const listApi = async(params) => {
-    const query = new URLSearchParams(params).toString();
-    const response = await fetch(`${getPostBotBaseApi()}/postbot/media/task/list?${query}`, {
-        method: 'GET',
-        headers: getHeaders(),
-        credentials: 'include',
-      });
-      if (response.ok) {
-        const body = await response.json();
-        return body;
-      }
-      return null;
+export const listApi = async (params: { pageNo?: number; pageSize?: number } = {}) => {
+    const pageNo = Number(params?.pageNo || 1);
+    const pageSize = Number(params?.pageSize || 10);
+    const data = await getLocalTasks(pageNo, pageSize);
+    return {
+        code: 0,
+        message: 'success',
+        data,
+    };
 }

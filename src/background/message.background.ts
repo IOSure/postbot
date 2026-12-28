@@ -23,32 +23,66 @@ import type { PlasmoCSConfig } from "plasmo"
 import { getPlatforms } from "~media/platform";
 import { getMetaInfoList } from "~media/meta";
 import { windowPublish } from "~media/publisher";
+import {
+    addLocalTask,
+    consumePendingSyncData,
+    savePendingSyncData,
+} from "~stores/localTasks";
 
-import { isLoginApi } from "~api/media/user.api";
+const serializePlatformsMap = (platformGroup: Record<string, any> = {}) => {
+    const serialized: Record<string, any> = {};
+    Object.entries(platformGroup || {}).forEach(([key, item]) => {
+        if (!item) return;
+        serialized[key] = {
+            type: item.type,
+            code: item.code,
+            name: item.name,
+            platformName: item.platformName,
+            site: item.site,
+            homepage: item.homepage,
+            faviconUrl: item.faviconUrl,
+            icon: item.icon,
+            tags: item.tags,
+            sort: item.sort,
+            status: item.status,
+            publishUrl: typeof item.publishUrl === 'string' ? item.publishUrl : undefined,
+        };
+    });
+    return serialized;
+};
 
 export const handleMessage = async (request, sender, sendResponse) => {
-    let message = {};
+    let message: any = {};
     const data = request?.data;
     switch (request.action) {
         case POSTBOT_ACTION.CHECK_EXTENSION:
             message = {
                 extensionId: chrome.runtime.id,
+                localMode: true,
                 // enabled: enabled,
             };
             sendResponse(message);
             break;
-        case POSTBOT_ACTION.PLATFORM_LIST:
+        case POSTBOT_ACTION.PLATFORM_LIST: {
             const platforms = getPlatforms();
             console.log('platforms', platforms);
-            message = {
-                platforms: platforms[data?.type],
+            if (data?.type) {
+                message = {
+                    platforms: serializePlatformsMap(platforms[data.type]),
+                };
+            } else {
+                const allSerialized: Record<string, any> = {};
+                Object.keys(platforms || {}).forEach((mediaType) => {
+                    allSerialized[mediaType] = serializePlatformsMap(platforms[mediaType]);
+                });
+                message = {
+                    platforms: allSerialized,
+                };
             }
             sendResponse(message);
             break;
-        case POSTBOT_ACTION.META_INFO_LIST:
-
-            // chrome.runtime.sendMessage({ action: 'getMetaInfoList' }, (response) => {
-            //   console.log('response', response);
+        }
+        case POSTBOT_ACTION.META_INFO_LIST: {
             const metaInfoList = await getMetaInfoList();
             state.metaInfoList = metaInfoList;
             message = {
@@ -56,42 +90,77 @@ export const handleMessage = async (request, sender, sendResponse) => {
             }
             console.log('message', message);
             sendResponse(message);
-            // return true;
-            // });
             break;
+        }
         case POSTBOT_ACTION.PUBLISH_SYNC_DATA:
             console.debug('request.data', request.data);
             state.contentData = request.data;
+            await savePendingSyncData(request.data);
+            sendResponse({ ok: true });
             break;
-        case POSTBOT_ACTION.PUBLISH_SYNC_CONTENT:
+        case POSTBOT_ACTION.PUBLISH_SYNC_CONTENT: {
             console.debug('state.contentData', state.contentData);
-            message = state.contentData;
-
-            sendResponse(message);
-
+            const hasMemoryData =
+                state.contentData &&
+                typeof state.contentData === 'object' &&
+                Object.keys(state.contentData).length > 0;
+            message = hasMemoryData ? state.contentData : await consumePendingSyncData();
             state.contentData = null;
+            if (hasMemoryData) {
+                await consumePendingSyncData();
+            }
+            sendResponse(message || null);
             break;
-        case POSTBOT_ACTION.PUBLISH_NOW:
-            const mediaType = data.mediaType || 'article'
-            const platformCodes = data.platformCodes;
+        }
+        case POSTBOT_ACTION.PUBLISH_NOW: {
+            const mediaType = data?.mediaType || 'article';
+            const platformCodes = data?.platformCodes || [];
             console.debug('platformCodes', platformCodes);
             const publishPlatforms = getPlatforms();
             console.debug('publishPlatforms', publishPlatforms);
 
-            let allPlatforms = Object.values(publishPlatforms[mediaType]);
+            const typePlatforms = publishPlatforms[mediaType] || {};
+            const allPlatforms: any[] = Object.values(typePlatforms);
             const checkedPlatforms = allPlatforms.filter(item => platformCodes.includes(item.code));
             console.debug('checkedPlatforms', checkedPlatforms);
 
+            if (!state.metaInfoList || Object.keys(state.metaInfoList).length === 0) {
+                try {
+                    state.metaInfoList = await getMetaInfoList();
+                } catch (err) {
+                    console.warn('获取平台账号信息失败，继续执行发布:', err);
+                }
+            }
+
             checkedPlatforms.forEach(item => {
-                item['metaInfo'] = state.metaInfoList[item.code];
+                item['metaInfo'] = state.metaInfoList?.[item.code];
             });
 
             const publishData = {
                 platforms: checkedPlatforms,
                 data: data,
+            };
+
+            if (checkedPlatforms.length > 0) {
+                await addLocalTask({
+                    name: data?.title || '未命名同步任务',
+                    mediaType,
+                    platformCodes: checkedPlatforms.map(item => item.code),
+                    platformNames: checkedPlatforms.map(item => item.name || item.platformName || item.code),
+                });
             }
+
             windowPublish(publishData);
+            sendResponse({ ok: true, count: checkedPlatforms.length });
             break;
+        }
+        case 'openLocalPublish': {
+            const url = chrome.runtime.getURL('tabs/publish.html');
+            chrome.tabs.create({ url }, (tab) => {
+                sendResponse({ ok: true, tabId: tab?.id, url });
+            });
+            break;
+        }
         case 'fetchImage':
             let imageType = null;
             fetch(data.imageUrl)
@@ -102,15 +171,6 @@ export const handleMessage = async (request, sender, sendResponse) => {
                         imageType = blob.type;
                         console.log('blob.type', blob.type);
                         console.log('blob.size', blob.size);
-                        // sendResponse({ imageName: imageName, imageBlob: blob });
-                        // blobToArrayBuffer(blob)
-                        //   .then(arrayBuffer => {
-                        // 发送 ArrayBuffer 到 content.js
-
-                        // })
-                        // .catch(err => {
-                        //   console.error('转换 Blob 为 ArrayBuffer 失败:', err);
-                        // });
 
                         blob2base64(blob).then((base64data) => {
                             sendResponse({ imageName: imageName, base64data: base64data, imageType: imageType });
@@ -125,10 +185,9 @@ export const handleMessage = async (request, sender, sendResponse) => {
                 });
             break;
         case 'checkLogin':
-            const res = await isLoginApi({});
-            console.debug('res', res);
             sendResponse({
-                isLogin: res?.data?.login,
+                isLogin: true,
+                localMode: true,
             });
             break;
         default:

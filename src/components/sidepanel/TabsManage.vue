@@ -18,11 +18,8 @@
         <div style="padding:10px;">
             <UserCard />
         </div>
-        <div style="margin:20px 0;">
+        <div style="margin:12px 10px;">
           <Switch v-model:checked="showFlowButton" checked-children="显示同步浮动按钮" un-checked-children="隐藏同步浮动按钮" @change="onShowSwitchChange" />
-        </div>
-        <div style="margin:20px 0;">
-          <Switch v-model:checked="config.exploreVersionEnabled" checked-children="启用探索体验版" un-checked-children="不启用探索体验版" @change="onSwitchChange" />
         </div>
         <div class="postbot-ui-main">
             
@@ -32,29 +29,38 @@
               <TabPane :key="'1'" tab="同步任务">
                 <div class="em-ui-action">
                   <Space direction="vertical" align="center">
-                    <div>
-                      <Empty description="你还没有进行中的同步任务" />
-                    </div>
-                    <a :href="`${getPostBotBaseUrl()}/exmay/postbot/media/publish`">
-                      <Button type="primary" shape="round" :size="size" style="background-color:#1AAD19;background-color: #bd34fe;" @click="onPlus">
-                          <template #icon>
-                          <PlusOutlined />
-                          </template>
-                          新建同步任务
-                      </Button>
-                    </a>
+                    <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="onPlus">
+                        <template #icon>
+                        <PlusOutlined />
+                        </template>
+                        打开本地发布工作台
+                    </Button>
                 </Space>
               </div>
               <TaskList />
               </TabPane>
 
               <TabPane :key="'4'" tab="提取内容">
-                <div v-if="content" v-html="content" class="em-ui-content"></div>
+                <div v-if="content">
+                  <div class="em-ui-action">
+                    <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="sendContentToLocalPublish">
+                      <template #icon><PlusOutlined /></template>
+                      一键导入本地发布台
+                    </Button>
+                  </div>
+                  <div v-html="content" class="em-ui-content"></div>
+                </div>
                 <div v-else>
                   <Empty description="当前正文暂无内容" />
                 </div>
               </TabPane>
               <TabPane :key="'5'" tab="选区内容">
+                <div v-if="localSelectionContent" class="em-ui-action">
+                  <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="sendSelectionToLocalPublish">
+                    <template #icon><PlusOutlined /></template>
+                    导入选区到本地发布台
+                  </Button>
+                </div>
                 <div id="selection-content-container" class="em-ui-content">
                   <div v-if="localSelectionContent" v-html="localSelectionContent"></div>
                   <div v-else>
@@ -70,18 +76,18 @@
                     </div>
                     <div v-if="contentImages?.length > 0" style="display:flex;flex-direction: row;justify-content:center;align-items: center;">
                       <Space>
-                        <Button type="primary" shape="round" :size="size" style="background-color:#1AAD19;background-color: #bd34fe;" @click="downloadAllContentImages">
+                        <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="downloadAllContentImages">
                             <template #icon>
                             <DownloadOutlined />
                             </template>
                             下载所有图片
                         </Button>
 
-                        <Button type="primary" shape="round" :size="size" style="background-color:#1AAD19;background-color: #bd34fe;" @click="handleSyncContentImages">
+                        <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="importContentImagesToPublish">
                             <template #icon>
                             <CloudUploadOutlined />
                             </template>
-                            同步至素材库
+                            导入本地发布台
                         </Button>
                       </Space>
                   </div>
@@ -98,18 +104,18 @@
                     </div>
                     <div id="selection-images-buttons" v-if="localSelectionImages?.length > 0" style="display:flex;flex-direction: row;justify-content:center;align-items: center;">
                       <Space>
-                        <Button type="primary" shape="round" :size="size" style="background-color:#1AAD19;background-color: #bd34fe;" @click="downloadSelectionImages">
+                        <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="downloadSelectionImages">
                             <template #icon>
                             <DownloadOutlined />
                             </template>
                             下载选区图片
                         </Button>
 
-                        <Button type="primary" shape="round" :size="size" style="background-color:#1AAD19;background-color: #bd34fe;" @click="handleSyncSelectionImages">
+                        <Button type="primary" shape="round" :size="size" style="background-color: #bd34fe; border-color: #bd34fe;" @click="importSelectionImagesToPublish">
                             <template #icon>
                             <CloudUploadOutlined />
                             </template>
-                            同步至素材库
+                            导入本地发布台
                         </Button>
                       </Space>
                   </div>
@@ -144,6 +150,7 @@
 
     import { Tabs, TabPane } from 'ant-design-vue'; // 手动引入组件
 
+    import { POSTBOT_ACTION } from '~message/postbot.action';
     import { contentImages, content } from '~utils/content';
 
     import { getPostBotBaseUrl, config, saveExploreVersionSetting } from '~config/config';
@@ -288,8 +295,75 @@
   }
 
   const onPlus = () => {
-    chrome.tabs.create({ url: `${getPostBotBaseUrl()}/exmay/postbot/media/publish` });
+    chrome.tabs.create({ url: chrome.runtime.getURL('tabs/publish.html') });
   }
+
+  const openPublishWithPayload = (payload: Record<string, any>) => {
+    chrome.runtime.sendMessage(
+      {
+        type: 'request',
+        action: POSTBOT_ACTION.PUBLISH_SYNC_DATA,
+        data: payload,
+      },
+      () => {
+        chrome.tabs.create({ url: chrome.runtime.getURL('tabs/publish.html') });
+      }
+    );
+  };
+
+  const sendContentToLocalPublish = () => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs[0];
+      openPublishWithPayload({
+        mediaType: 'article',
+        title: tab?.title || '',
+        content: content.value || '',
+        contentImages: contentImages.value || [],
+        sourceUrl: tab?.url || '',
+      });
+    });
+  };
+
+  const sendSelectionToLocalPublish = () => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs[0];
+      openPublishWithPayload({
+        mediaType: 'article',
+        title: tab?.title || '',
+        content: localSelectionContent.value || '',
+        contentImages: localSelectionImages.value || [],
+        sourceUrl: tab?.url || '',
+      });
+    });
+  };
+
+  const importContentImagesToPublish = () => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs[0];
+      openPublishWithPayload({
+        mediaType: 'moment',
+        title: tab?.title || '',
+        content: content.value || '',
+        images: (contentImages.value || []).map((img: any) => ({ url: img.src, src: img.src })),
+        contentImages: contentImages.value || [],
+        sourceUrl: tab?.url || '',
+      });
+    });
+  };
+
+  const importSelectionImagesToPublish = () => {
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      const tab = tabs[0];
+      openPublishWithPayload({
+        mediaType: 'moment',
+        title: tab?.title || '',
+        content: localSelectionContent.value || '',
+        images: (localSelectionImages.value || []).map((img: any) => ({ url: img.src, src: img.src })),
+        contentImages: localSelectionImages.value || [],
+        sourceUrl: tab?.url || '',
+      });
+    });
+  };
 
   const onShowSwitchChange = (checked) => {
     // Save to Chrome storage

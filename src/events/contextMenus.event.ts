@@ -14,10 +14,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { getSelectionContent } from "~utils/content";
-
-import { isLoginApi } from "~api/media/user.api";
-
 export const initContextMenusEvent = () => {
 
   chrome.runtime.onInstalled.addListener(() => {
@@ -39,20 +35,19 @@ export const initContextMenusEvent = () => {
   });
 
   const handelSyncData = async (info, tab) => {
-
-    const res = await isLoginApi({});
-    console.log('res', res);
-    if (!res?.data?.login) {
-      chrome.tabs.sendMessage(tab.id, { action: "doLogin" }, (response) => {
-        console.log(response.data);  // 在这里处理返回的数据
-      });
+    if (!tab?.id) {
       return;
     }
 
     const url = info.linkUrl || info.frameUrl || info.pageUrl;
 
     chrome.tabs.sendMessage(tab.id, { action: "previewContent", tabTitle: tab.title, tabUrl: url }, (response) => {
-      console.log(response.content);  // 在这里处理返回的网页内容
+      if (chrome.runtime.lastError) {
+        console.warn('当前页面未注入内容脚本，直接打开本地发布台:', chrome.runtime.lastError.message);
+        chrome.tabs.create({ url: chrome.runtime.getURL('tabs/publish.html') });
+        return;
+      }
+      console.log(response?.content);  // 在这里处理返回的网页内容
     });
   }
 }

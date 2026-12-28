@@ -31,8 +31,6 @@ import iconUrl from "~assets/icon.png";
 
 import { POSTBOT_ACTION } from '~message/postbot.action';
 
-import { getPostBotBaseUrl } from '~config/config';
-
 // import { state } from './postbot.data';
 
 // import cssText from 'data-text:./postbot.styles.css';
@@ -58,17 +56,9 @@ export default defineComponent({
     const content = ref('');
     const title = ref('');
 
-    // 点击按钮时打开 Modal
+    // 点击按钮时直接打开内容预览 Modal（本地免登录模式）
     const handleClick = () => {
-      chrome.runtime.sendMessage({ type: 'request', action: 'checkLogin' }, (response) => {
-        console.log('response', response);
-        if (response.isLogin) {
-          state.isModalVisible = true;
-        } else {
-          window.open(`${getPostBotBaseUrl()}/exmay/postbot/media/publish`, '_blank');
-        }
-      });
-
+      state.isModalVisible = true;
     }
 
     // 关闭 Modal
@@ -77,20 +67,25 @@ export default defineComponent({
     }
 
     const onOk = () => {
+      const payload = {
+        ...(contentData.value || {}),
+        sourceUrl: window.location.href,
+      };
 
-      chrome.runtime.sendMessage({
-        type: 'request',
-        action: POSTBOT_ACTION.PUBLISH_SYNC_DATA,
-        data: contentData.value,
-      });
-
-      const newWindow = window.open(`${getPostBotBaseUrl()}/exmay/postbot/media/publish`, '_blank');
-      if (newWindow) {
-        newWindow.onload = () => {
-          console.log('同步数据');
-          contentData.value = null;
+      chrome.runtime.sendMessage(
+        {
+          type: 'request',
+          action: POSTBOT_ACTION.PUBLISH_SYNC_DATA,
+          data: payload,
+        },
+        () => {
+          chrome.runtime.sendMessage({
+            type: 'request',
+            action: 'openLocalPublish',
+          });
+          contentData.value = {};
         }
-      }
+      );
 
       state.isModalVisible = false;
     }

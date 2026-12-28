@@ -16,29 +16,26 @@
 import { getPostBotBaseUrl } from "~config/config";
 import { getHeaders } from "../index";
 
-export const isLoginApi = async(params) => {
-    const response = await fetch(`${getPostBotBaseUrl()}/exmay/api/ums/member/islogin`, {
-        method: 'POST',
-        headers: getHeaders(),
-        credentials: 'include',
-        body: JSON.stringify(params),
-      });
-      if (response.ok) {
-        const body = await response.json();
-        return body;
-      }
-      return null;
+export const isLoginApi = async (_params?: any) => {
+    return {
+        code: 0,
+        message: 'success',
+        data: {
+            login: true,
+            localMode: true,
+        },
+    };
 }
 
-export const userInfoApi = async(params) => {
-  const response = await fetch(`${getPostBotBaseUrl()}/exmay/api/member/center/info`, {
-      method: 'GET',
-      headers: getHeaders(),
-      credentials: 'include',
-    });
-    if (response.ok) {
-      const body = await response.json();
-      return body;
-    }
-    return null;
+export const userInfoApi = async (_params?: any) => {
+    return {
+        code: 0,
+        message: 'success',
+        data: {
+            nickname: '本地免登录模式',
+            profile: 'PostBot 本地内容同步助手 · 无需账号登录',
+            avatarUrl: '',
+            localMode: true,
+        },
+    };
 }
