@@ -196,7 +196,7 @@
         <Card :bordered="false" class="panel-card">
           <div class="platform-header">
             <div class="platform-title">
-              选择目标平台（{{ currentPlatforms.length }} 个可用，已检测到 {{ loggedInCount }} 个登录态）
+              选择目标平台（{{ filteredPlatforms.length }} 个可用，已检测到 {{ loggedInCount }} 个登录态）
             </div>
             <div class="platform-toolbar">
               <Button size="small" type="link" @click="selectLoggedInPlatforms">全选已登录</Button>
@@ -205,21 +205,35 @@
             </div>
           </div>
 
+          <div class="platform-region-filter">
+            <RadioGroup v-model:value="regionFilter" size="small" button-style="solid">
+              <RadioButton value="all">全部 ({{ currentPlatforms.length }})</RadioButton>
+              <RadioButton value="CN">国内平台 ({{ cnPlatformsCount }})</RadioButton>
+              <RadioButton value="EN">国际平台(EN) ({{ enPlatformsCount }})</RadioButton>
+            </RadioGroup>
+          </div>
+
           <Alert
             type="info"
             show-icon
             style="margin-bottom: 12px;"
             message="平台状态说明"
-            description="本扩展无需登录 PostBot 账号；目标平台（如知乎、公众号、掘金等）直接复用您当前浏览器已登录的 Cookie 会话。"
+            description="本扩展无需登录 PostBot 账号；国内外目标平台（含知乎、公众号、掘金及 X/Facebook/Instagram/TikTok/YouTube/LinkedIn）均直接复用当前浏览器已登录的 Cookie 会话。"
           />
 
           <div v-if="platformsLoading" class="loading-box">
             <Spin tip="正在加载本地平台列表..." />
           </div>
 
+          <div v-else-if="filteredPlatforms.length === 0" class="loading-box">
+            <Empty description="当前筛选分类下暂无支持该内容类型的平台">
+              <Button size="small" @click="regionFilter = 'all'">查看全部平台</Button>
+            </Empty>
+          </div>
+
           <div v-else class="platform-grid">
             <div
-              v-for="platform in currentPlatforms"
+              v-for="platform in filteredPlatforms"
               :key="platform.code"
               class="platform-card"
               :class="{ selected: selectedPlatformCodes.includes(platform.code) }"
@@ -239,6 +253,7 @@
                   @error="onFaviconError"
                 />
                 <span class="platform-name">{{ platform.name || platform.platformName }}</span>
+                <Tag v-if="isEnPlatform(platform)" color="geekblue" class="region-tag">EN</Tag>
               </div>
 
               <div class="platform-card-bottom">
@@ -339,12 +354,14 @@ interface PlatformItem {
   site?: string;
   homepage?: string;
   faviconUrl?: string;
+  tags?: string[];
   sort?: number;
   status?: string;
 }
 
 const mediaType = ref<'article' | 'moment' | 'video' | 'audio'>('article');
 const editorMode = ref<'visual' | 'html'>('visual');
+const regionFilter = ref<'all' | 'CN' | 'EN'>('all');
 const richEditorRef = ref<HTMLElement | null>(null);
 
 const platformsByType = ref<Record<string, Record<string, PlatformItem>>>({});
@@ -398,11 +415,33 @@ const onFaviconError = (event: Event) => {
   }
 };
 
+const isEnPlatform = (platform: PlatformItem): boolean => {
+  return Array.isArray(platform?.tags) && platform.tags.includes('EN');
+};
+
 const currentPlatforms = computed<PlatformItem[]>(() => {
   const group = platformsByType.value[mediaType.value] || {};
   return Object.values(group)
     .filter((item) => item && item.status !== 'disabled')
     .sort((a, b) => (a.sort ?? 999) - (b.sort ?? 999));
+});
+
+const enPlatformsCount = computed(() => {
+  return currentPlatforms.value.filter((p) => isEnPlatform(p)).length;
+});
+
+const cnPlatformsCount = computed(() => {
+  return currentPlatforms.value.filter((p) => !isEnPlatform(p)).length;
+});
+
+const filteredPlatforms = computed<PlatformItem[]>(() => {
+  if (regionFilter.value === 'EN') {
+    return currentPlatforms.value.filter((p) => isEnPlatform(p));
+  }
+  if (regionFilter.value === 'CN') {
+    return currentPlatforms.value.filter((p) => !isEnPlatform(p));
+  }
+  return currentPlatforms.value;
 });
 
 const getPlatformAccount = (code: string) => {
@@ -420,7 +459,7 @@ const getPlatformAccountName = (code: string) => {
 };
 
 const loggedInCount = computed(() => {
-  return currentPlatforms.value.filter((p) => Boolean(getPlatformAccount(p.code))).length;
+  return filteredPlatforms.value.filter((p) => Boolean(getPlatformAccount(p.code))).length;
 });
 
 const sendRuntimeMessage = <T = any>(payload: Record<string, any>): Promise<T> => {
@@ -553,16 +592,16 @@ const togglePlatform = (code: string) => {
 };
 
 const selectLoggedInPlatforms = () => {
-  selectedPlatformCodes.value = currentPlatforms.value
+  selectedPlatformCodes.value = filteredPlatforms.value
     .filter((p) => Boolean(getPlatformAccount(p.code)))
     .map((p) => p.code);
   if (selectedPlatformCodes.value.length === 0) {
-    message.info('当前类型下暂未检测到已登录平台，请先在浏览器登录目标媒体平台后点击「刷新平台登录态」');
+    message.info('当前筛选下暂未检测到已登录平台，请先在浏览器登录目标媒体平台后点击「刷新平台登录态」');
   }
 };
 
 const selectAllPlatforms = () => {
-  selectedPlatformCodes.value = currentPlatforms.value.map((p) => p.code);
+  selectedPlatformCodes.value = filteredPlatforms.value.map((p) => p.code);
 };
 
 const onCoverFileChange = async (event: Event) => {
@@ -965,6 +1004,18 @@ onUnmounted(() => {
 .platform-toolbar {
   display: flex;
   align-items: center;
+}
+
+.platform-region-filter {
+  margin-bottom: 12px;
+}
+
+.region-tag {
+  margin-left: auto;
+  margin-right: 0;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 5px;
 }
 
 .loading-box {
